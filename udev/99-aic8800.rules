@@ -1,0 +1,5 @@
+# Reglas udev para cambiar automáticamente adaptadores USB Wi-Fi AICsemi AIC8800
+# de modo almacenamiento masivo (CD/USB virtual con driver Windows) a modo Wi-Fi.
+ACTION=="add", SUBSYSTEM=="block", KERNEL=="sd[a-z]", ATTRS{idVendor}=="a69c", ATTRS{idProduct}=="5721", SYMLINK+="aicudisk", RUN+="/usr/bin/eject /dev/%k"
+ACTION=="add", SUBSYSTEM=="block", KERNEL=="sd[a-z]", ATTRS{idVendor}=="a69c", ATTRS{idProduct}=="5723", SYMLINK+="steren_aic_udisk", RUN+="/usr/bin/eject /dev/%k"
+ACTION=="add", SUBSYSTEM=="block", KERNEL=="sd[a-z]", ATTRS{idVendor}=="a69c", ATTRS{idProduct}=="5724", SYMLINK+="ugreenudisk", RUN+="/usr/bin/eject /dev/%k"
