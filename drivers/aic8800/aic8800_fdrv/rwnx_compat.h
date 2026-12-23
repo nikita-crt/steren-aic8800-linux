@@ -441,8 +441,10 @@ typedef __s64 time64_t;
 
 /* KERNEL 6.x timer API changes */
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 0, 0)
+#ifndef from_timer
 #define from_timer(var, timer, member) \
     container_of(timer, typeof(*var), member)
+#endif
 #endif
 
 #ifndef in_irq

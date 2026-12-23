@@ -24,9 +24,29 @@ if [[ "${KMAJOR}" -lt 6 ]]; then
     echo "Si falla la compilación en Debian 11/Q4OS 4, considera instalar linux-image desde backports."
 fi
 
-# 1. Instalar dependencias según la distribución
+# 1. Limpiar instalaciones DKMS previas o conflictivas de AIC8800 ANTES de instalar
+#    headers (evita que el hook DKMS de apt/pacman falle por drivers viejos incompatibles)
+if command -v dkms >/dev/null 2>&1; then
+    while IFS= read -r entry; do
+        [[ -n "${entry}" ]] || continue
+        mod_name="${entry%%/*}"
+        mod_ver="${entry#*/}"
+        echo "==> Eliminando registro DKMS previo/conflictivo: ${mod_name}/${mod_ver}..."
+        dkms remove -m "${mod_name}" -v "${mod_ver}" --all 2>/dev/null || true
+        rm -rf "/usr/src/${mod_name}-${mod_ver}"
+    done < <(
+        dkms status 2>/dev/null \
+        | sed -E 's/^([^,:\/ ]+)[, ]+([^,: ]+).*/\1\/\2/; s/^([^,: ]+)[,:].*/\1/' \
+        | grep -E '^(aic8800|aic_load_fw)[^/ ]*/[^/ ]+$' \
+        | sort -u || true
+    )
+fi
+rm -rf "${SRC_DEST}"
+
+# 2. Instalar dependencias según la distribución
 if command -v apt-get >/dev/null 2>&1; then
     echo "==> Detectado sistema basado en Debian/Ubuntu/Q4OS (apt)"
+    dpkg --configure -a || true
     apt-get update
     apt-get install -y dkms build-essential eject "linux-headers-${KVER}" || {
         echo "Error instalando linux-headers-${KVER}. Verifica que tus repositorios coincidan con tu kernel actual."
@@ -43,13 +63,6 @@ elif command -v pacman >/dev/null 2>&1; then
 else
     echo "==> Distribución no reconocida automáticamente; asegúrate de tener instalados: dkms, make, gcc/clang, eject y kernel headers."
 fi
-
-# 2. Limpiar instalación DKMS previa si existe
-if dkms status "${PKG_NAME}/${PKG_VER}" 2>/dev/null | grep -q "${PKG_NAME}"; then
-    echo "==> Eliminando registro DKMS previo..."
-    dkms remove -m "${PKG_NAME}" -v "${PKG_VER}" --all || true
-fi
-rm -rf "${SRC_DEST}"
 
 # 3. Instalar firmware
 echo "==> Instalando firmware en ${FW_DEST}..."
@@ -80,7 +93,8 @@ dkms install -m "${PKG_NAME}" -v "${PKG_VER}" -k "${KVER}"
 # 6. Si el adaptador sigue en modo disco virtual (a69c:5723), expulsarlo ahora
 for dev in /sys/block/sd*; do
     [[ -e "${dev}" ]] || continue
-    if udevadm info -q property -p "${dev}" 2>/dev/null | grep -q "ID_VENDOR_ID=a69c"; then
+    if udevadm info -q property -p "${dev}" 2>/dev/null | grep -q "ID_VENDOR_ID=a69c" \
+        || udevadm info -a -p "${dev}" 2>/dev/null | grep -q 'ATTRS{idVendor}=="a69c"'; then
         bdev="/dev/$(basename "${dev}")"
         echo "==> Cambiando adaptador Steren de modo disco a modo Wi-Fi (${bdev})..."
         eject "${bdev}" 2>/dev/null || true
@@ -94,6 +108,16 @@ modprobe -r aic8800_fdrv aic_load_fw 2>/dev/null || true
 modprobe cfg80211 || true
 modprobe aic_load_fw
 modprobe aic8800_fdrv
+
+# Esperar brevemente a que el firmware inicialice la interfaz Wi-Fi si hay un adaptador conectado
+if grep -qiE '^(a69c|368b)$' /sys/bus/usb/devices/*/idVendor 2>/dev/null; then
+    for _ in 1 2 3 4 5 6; do
+        if compgen -G "/sys/class/net/*/wireless" >/dev/null 2>&1; then
+            break
+        fi
+        sleep 1
+    done
+fi
 
 echo ""
 echo "======================================================"
